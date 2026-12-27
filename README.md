@@ -164,7 +164,7 @@ Replaces the standard NixOS `security.acme` module with acme-distributor. This a
 **Key features:**
 
 - **Drop-in replacement**: Works with existing `security.acme.certs` configuration
-- **Automatic challenge routing**: When using nginx, `/.well-known/acme-challenge/` requests are automatically proxied to the acme-distributor server via `acmeFallbackHost`. The server's hostname is re-resolved at runtime if `services.nginx.resolver.addresses` is set, which defaults to the local resolver (systemd-resolved, dnsmasq, unbound, ...) if there is one
+- **Automatic challenge routing**: When using nginx, `/.well-known/acme-challenge/` requests are automatically proxied to the acme-distributor server via `acmeFallbackHost`. The server's hostname is re-resolved at runtime if `services.nginx.resolver.addresses` is set, which defaults to the local resolver (systemd-resolved, dnsmasq, unbound, ...) if there is one. Without a resolver it is only resolved when nginx starts or reloads, and gixy's `stale_dns_cache` check is skipped (add it yourself if you set `services.nginx.checkConfig.skips`)
 - **Systemd integration**: Replaces `acme-*` systemd services to use the acme-distributor client
 
 ### Using the Overlay

@@ -128,5 +128,12 @@ in {
 
       systemd.services = (mapAttrs' (cert: conf: nameValuePair "acme-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-renew-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-order-renew-${cert}" conf.renewService) certConfigs);
     })
+
+    # Older nixpkgs has neither this option nor the gixy check
+    (optionalAttrs (options.services.nginx ? checkConfig) {
+      # Without a resolver only the static form works, so gixy must accept it.
+      # mkOptionDefault merges with the default skips instead of replacing them.
+      services.nginx.checkConfig.skips = mkIf (cfg.certs != { } && !resolveAtRuntime) (mkOptionDefault [ "stale_dns_cache" ]);
+    })
   ];
 }
