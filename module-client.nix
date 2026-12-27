@@ -12,6 +12,15 @@ let
   # A variable makes nginx resolve the host at runtime instead of only at startup.
   # Without a resolver that would fail every request, so stay static then.
   resolveAtRuntime = config.services.nginx.resolver.addresses != [ ];
+  # nixpkgs sets only Host in @acme-fallback, which drops the recommended headers inherited from http{}.
+  # It has no option for that location, so append them to the proxy_pass value (nixpkgs adds the last ";").
+  fallbackHeaders = optionalString config.services.nginx.recommendedProxySettings (concatMapStrings (h: ";\nproxy_set_header ${h}") [
+    "X-Real-IP $remote_addr"
+    "X-Forwarded-For $proxy_add_x_forwarded_for"
+    "X-Forwarded-Proto $scheme"
+    "X-Forwarded-Host $host"
+    "X-Forwarded-Server $hostname"
+  ]);
   # end our values
 
   # Used to make unique paths for each cert/account config set
@@ -101,7 +110,7 @@ in {
       apply = hosts:
         (mapAttrs (key: vhost:
            if vhost.acmeFallbackHost != null then vhost
-           else vhost // { acmeFallbackHost = if resolveAtRuntime then "$acme_distributor_host" else distributorHost; }
+           else vhost // { acmeFallbackHost = (if resolveAtRuntime then "$acme_distributor_host" else distributorHost) + fallbackHeaders; }
         )) hosts;
       _type = "option";
     };

@@ -71,6 +71,7 @@ in pkgs.testers.nixosTest {
 
       services.nginx = {
         enable = true;
+        recommendedProxySettings = true;
         virtualHosts."localhost" = {
           enableACME = true;
           forceSSL = true;
