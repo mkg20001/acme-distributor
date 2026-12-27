@@ -7,6 +7,11 @@ let
 
   # our values
   credentials = pkgs.writeText "acme.txt" cfg.distributor-token;
+
+  distributorHost = elemAt (splitString "/" cfg.distributor-server) 2;
+  # A variable makes nginx resolve the host at runtime instead of only at startup.
+  # Without a resolver that would fail every request, so stay static then.
+  resolveAtRuntime = config.services.nginx.resolver.addresses != [ ];
   # end our values
 
   # Used to make unique paths for each cert/account config set
@@ -96,7 +101,7 @@ in {
       apply = hosts:
         (mapAttrs (key: vhost:
            if vhost.acmeFallbackHost != null then vhost
-           else vhost // { acmeFallbackHost = elemAt (splitString "/" cfg.distributor-server) 2; }
+           else vhost // { acmeFallbackHost = if resolveAtRuntime then "$acme_distributor_host" else distributorHost; }
         )) hosts;
       _type = "option";
     };
@@ -109,6 +114,17 @@ in {
       # and it triggers assertions if we don't
       security.acme.acceptTerms = mkDefault true;
       security.acme.defaults.email = mkDefault "me@localhost";
+
+      # Only local resolvers: querying external ones from nginx is open to spoofing
+      services.nginx.resolver.addresses =
+        if config.services.resolved.enable then mkDefault [ "127.0.0.53" ]
+        else mkIf config.networking.resolvconf.useLocalResolver (mkDefault [ "127.0.0.1" ]);
+
+      services.nginx.commonHttpConfig = mkIf resolveAtRuntime ''
+        map "" $acme_distributor_host {
+          default "${distributorHost}";
+        }
+      '';
 
       systemd.services = (mapAttrs' (cert: conf: nameValuePair "acme-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-renew-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-order-renew-${cert}" conf.renewService) certConfigs);
     })

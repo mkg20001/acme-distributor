@@ -55,6 +55,9 @@ in pkgs.testers.nixosTest {
 
       networking.firewall.allowedTCPPorts = [ 80 443 ];
 
+      # Local resolver answering from /etc/hosts, so nginx resolves the server at runtime
+      services.dnsmasq.enable = true;
+
       # Trust the test CA
       security.pki.certificateFiles = [ "${caSetup}/ca.crt" ];
 
@@ -94,6 +97,11 @@ in pkgs.testers.nixosTest {
 
     # Wait for client services
     client.wait_for_unit("nginx.service")
+
+    # Unknown challenges are proxied to the server, resolved at runtime
+    client.wait_for_unit("dnsmasq.service")
+    client.succeed("nginx_conf=$(systemctl cat nginx.service | grep -o '/nix/store/[^ ]*nginx.conf' | head -1); grep -F 'proxy_pass http://$acme_distributor_host;' $nginx_conf")
+    client.succeed("curl -s http://localhost/.well-known/acme-challenge/test | grep Rocket")
 
     # Trigger certificate fetch
     client.succeed("systemctl start acme-localhost.service")
