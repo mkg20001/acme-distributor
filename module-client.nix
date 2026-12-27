@@ -12,15 +12,25 @@ let
   # A variable makes nginx resolve the host at runtime instead of only at startup.
   # Without a resolver that would fail every request, so stay static then.
   resolveAtRuntime = config.services.nginx.resolver.addresses != [ ];
-  # nixpkgs sets only Host in @acme-fallback, which drops the recommended headers inherited from http{}.
-  # It has no option for that location, so append them to the proxy_pass value (nixpkgs adds the last ";").
-  fallbackHeaders = optionalString config.services.nginx.recommendedProxySettings (concatMapStrings (h: ";\nproxy_set_header ${h}") [
-    "X-Real-IP $remote_addr"
-    "X-Forwarded-For $proxy_add_x_forwarded_for"
-    "X-Forwarded-Proto $scheme"
-    "X-Forwarded-Host $host"
-    "X-Forwarded-Server $hostname"
-  ]);
+  # Setting any header in a location drops all inherited ones, so repeat the recommended ones
+  fallbackHeaders = optionalString config.services.nginx.recommendedProxySettings ''
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Server $hostname;
+  '';
+  # nixpkgs renders "proxy_pass http://<value>; proxy_set_header Host $host; }" with no way to change Host,
+  # but the distributor may sit behind a proxy that routes by its own name. So close the location
+  # ourselves and let the hardcoded Host line end up in an unused one.
+  fallbackHost = ''
+    ${if resolveAtRuntime then "$acme_distributor_host" else distributorHost};
+    proxy_set_header Host $proxy_host;
+    ${fallbackHeaders}
+    }
+    location @acme-fallback-unused {
+    ${fallbackHeaders}
+    return 404'';
   # end our values
 
   # Used to make unique paths for each cert/account config set
@@ -110,7 +120,7 @@ in {
       apply = hosts:
         (mapAttrs (key: vhost:
            if vhost.acmeFallbackHost != null then vhost
-           else vhost // { acmeFallbackHost = (if resolveAtRuntime then "$acme_distributor_host" else distributorHost) + fallbackHeaders; }
+           else vhost // { acmeFallbackHost = fallbackHost; }
         )) hosts;
       _type = "option";
     };
@@ -135,7 +145,10 @@ in {
         }
       '';
 
-      systemd.services = (mapAttrs' (cert: conf: nameValuePair "acme-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-renew-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-order-renew-${cert}" conf.renewService) certConfigs);
+      systemd.services = (mapAttrs' (cert: conf: nameValuePair "acme-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-renew-${cert}" conf.renewService) certConfigs) // (mapAttrs' (cert: conf: nameValuePair "acme-order-renew-${cert}" (conf.renewService // {
+        # nixpkgs requires a registered Let's Encrypt account here, which we neither have nor need
+        requires = mkForce [ ];
+      })) certConfigs);
     })
 
     # Older nixpkgs has neither this option nor the gixy check
