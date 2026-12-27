@@ -78,7 +78,8 @@ in pkgs.testers.nixosTest {
           locations."/" = {
             return = "200 'Hello from HTTPS!'";
             extraConfig = ''
-              add_header Content-Type text/plain;
+              types {}
+              default_type text/plain;
             '';
           };
         };
@@ -106,6 +107,9 @@ in pkgs.testers.nixosTest {
 
     # Trigger certificate fetch
     client.succeed("systemctl start acme-localhost.service")
+
+    # The unit the renewal timer triggers, must not depend on a Let's Encrypt account
+    client.succeed("systemctl start acme-order-renew-localhost.service")
 
     # Wait a bit for the certificate to be issued
     client.wait_for_file("/var/lib/acme/localhost/fullchain.pem")
